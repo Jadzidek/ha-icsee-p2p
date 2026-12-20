@@ -52,7 +52,10 @@ jobs:
           assert manifest['config_flow'] is True
           assert manifest['domain'] == 'icsee_p2p'
           assert manifest['version'] == '0.2.0'
-          assert (integration / 'camera.py').exists()
+          camera = (integration / 'camera.py').read_text()
+          assert 'CoordinatorEntity.__init__(self, coordinator)' in camera
+          assert 'Camera.__init__(self)' in camera
+          assert camera.index('CoordinatorEntity.__init__(self, coordinator)') < camera.index('Camera.__init__(self)')
           assert (integration / 'sensor.py').exists()
           for translation in (integration / 'translations').glob('*.json'):
               json.loads(translation.read_text())
