@@ -26,7 +26,7 @@ class IcseeBridgeStatusSensor(CoordinatorEntity, SensorEntity):
     _attr_name = "iCSee P2P Status"
     _attr_icon = "mdi:video-wireless"
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = ["idle", "streaming"]
+    _attr_options = ["idle", "starting", "streaming"]
 
     def __init__(self, entry: ConfigEntry, coordinator) -> None:
         super().__init__(coordinator)
