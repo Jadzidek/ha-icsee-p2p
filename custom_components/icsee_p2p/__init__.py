@@ -19,7 +19,12 @@ PLATFORMS = (Platform.CAMERA, Platform.SENSOR)
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up the integration."""
-    client = BridgeApiClient(hass, entry.data["host"], entry.data["port"])
+    client = BridgeApiClient(
+        hass,
+        entry.data["host"],
+        entry.data["port"],
+        entry.data["api_token"],
+    )
 
     async def async_update_data() -> dict:
         """Read status without requesting video."""

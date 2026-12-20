@@ -1,5 +1,5 @@
 name: "iCSee P2P Bridge (experimental)"
-version: "0.1.9"
+version: "0.2.0"
 slug: "xmplayer_p2p"
 description: "On-demand iCSee cloud P2P to HLS bridge for Home Assistant"
 url: "https://github.com/Jadzidek/ha-icsee-p2p"
@@ -21,9 +21,9 @@ options:
   account: ""
   password: ""
   camera_id: ""
-  quality: "sd"
+  api_token: ""
 schema:
   account: str
   password: password
   camera_id: "str?"
-  quality: "match(^(sd|hd)$)"
+  api_token: password

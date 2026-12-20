@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import json
+import re
 import signal
 import subprocess
 import threading
 import time
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+
+from http_security import authorized_resource
 
 from xmplayer.config.loader import load_monitor_config
 from xmplayer.core.service import (
@@ -27,20 +29,21 @@ shutdown_event = threading.Event()
 stream_demand = threading.Event()
 request_state_lock = threading.Lock()
 last_hls_request_at = [None]
-playlist_ready_event = threading.Event()
 session_active_event = threading.Event()
+video_active_event = threading.Event()
+API_TOKEN = ""
 
-# Keep the cellular stream alive only while an HLS client is actively polling
-# the playlist or fetching its media segments.
+# Keep the cellular stream alive only while an authenticated HLS client polls
+# the playlist or fetches one of its media segments.
 HLS_IDLE_TIMEOUT_SECONDS = 60
 PLAYLIST_START_TIMEOUT_SECONDS = 55
 
 
-class QuietHlsHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=str(OUT), **kwargs)
+class QuietHlsHandler(BaseHTTPRequestHandler):
+    """Serve only authenticated health, playlist and HLS segment resources."""
 
     def log_message(self, *_args):
+        # The request path contains the bearer token; never write it to logs.
         pass
 
     def end_headers(self):
@@ -54,24 +57,75 @@ class QuietHlsHandler(SimpleHTTPRequestHandler):
             last_hls_request_at[0] = time.monotonic()
         stream_demand.set()
 
-    def _send_starting_response(self):
+    def _send_starting_response(self, head_only=False):
+        body = b"iCSee P2P stream is starting; retry shortly.\\n"
         self.send_response(503, "Live stream is starting")
         self.send_header("Retry-After", "2")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        if not head_only:
+            try:
+                self.wfile.write(body)
+            except OSError:
+                pass
+
+    def _send_not_found(self, head_only=False):
+        body = b"Not found.\\n"
+        self.send_response(404)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if not head_only:
+            try:
+                self.wfile.write(body)
+            except OSError:
+                pass
+
+    def _serve_file(self, path: Path, content_type: str, head_only=False):
         try:
-            self.wfile.write(b"iCSee P2P stream is starting; retry shortly.\n")
+            file_size = path.stat().st_size
+            if not path.is_file():
+                raise FileNotFoundError(path)
         except OSError:
+            if content_type == "application/vnd.apple.mpegurl":
+                self._send_starting_response(head_only)
+            else:
+                self._send_not_found(head_only)
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(file_size))
+        self.end_headers()
+        if head_only:
+            return
+
+        try:
+            with path.open("rb") as media_file:
+                while chunk := media_file.read(64 * 1024):
+                    self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            # A client closing its preview is expected; watchdog handles demand.
             pass
 
-    def do_GET(self):
-        request_path = unquote(urlsplit(self.path).path)
+    def _dispatch(self, head_only=False):
+        resource = authorized_resource(self.path, API_TOKEN)
+        if resource is None:
+            self._send_not_found(head_only)
+            return
 
-        if request_path == "/health":
+        if resource == "/health":
+            if video_active_event.is_set():
+                status = "streaming"
+            elif session_active_event.is_set():
+                status = "starting"
+            else:
+                status = "idle"
             body = json.dumps(
                 {
                     "ok": True,
-                    "status": "streaming" if session_active_event.is_set() else "idle",
+                    "status": status,
                     "output_fps": 7,
                     "width": 480,
                     "height": 540,
@@ -81,41 +135,47 @@ class QuietHlsHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            try:
-                self.wfile.write(body)
-            except OSError:
-                pass
+            if not head_only:
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
             return
 
-        if request_path == "/index.m3u8":
+        if resource == "/index.m3u8":
             self._note_hls_request()
             deadline = time.monotonic() + PLAYLIST_START_TIMEOUT_SECONDS
             playlist = OUT / "index.m3u8"
 
-            # The first playlist request starts P2P. Hold the request briefly
-            # while the first HLS segment is produced; if startup takes longer,
-            # return 503 so an HLS client can retry instead of caching an error.
+            # A playlist request starts P2P. Keep it open briefly while HLS
+            # output is created; retry with 503 if startup is not ready yet.
             while not shutdown_event.is_set():
                 try:
                     if playlist.is_file() and playlist.stat().st_size > 0:
-                        playlist_ready_event.set()
-                        break
+                        self._serve_file(
+                            playlist, "application/vnd.apple.mpegurl", head_only
+                        )
+                        return
                 except FileNotFoundError:
                     pass
 
                 if time.monotonic() >= deadline:
-                    self._send_starting_response()
+                    self._send_starting_response(head_only)
                     return
                 time.sleep(0.25)
 
-            if shutdown_event.is_set():
-                self._send_starting_response()
-                return
+            self._send_starting_response(head_only)
+            return
 
-        elif request_path.startswith("/segment_") and request_path.endswith(".ts"):
-            self._note_hls_request()
+        # The allow-list guarantees this is a single generated segment filename.
+        self._note_hls_request()
+        self._serve_file(OUT / resource.lstrip("/"), "video/mp2t", head_only)
 
-        super().do_GET()
+    def do_GET(self):
+        self._dispatch()
+
+    def do_HEAD(self):
+        self._dispatch(head_only=True)
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
@@ -167,10 +227,16 @@ def main():
     with options_path.open("r", encoding="utf-8") as handle:
         opts = json.load(handle)
 
+    global API_TOKEN
     account = str(opts.get("account") or "").strip()
     password = str(opts.get("password") or "")
+    API_TOKEN = str(opts.get("api_token") or "").strip()
     if not account or not password:
         raise SystemExit("Set account and password in the app configuration")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", API_TOKEN):
+        raise SystemExit(
+            "Set api_token to a random 32-128 character value using letters, digits, _ or -"
+        )
 
     (DATA / "login.txt").write_text(
         account + "\n" + password + "\n",
@@ -183,7 +249,7 @@ def main():
         "cloud_login_file": "/data/login.txt",
         "runtime_mode": "experimental_current",
         "controller_profile": "app_reference_first_6611",
-        "default_quality": opts.get("quality", "sd"),
+        "default_quality": "sd",
         "ffmpeg_path": "ffmpeg",
         "capture_seconds": 40,
         "max_frames": 65536,
@@ -238,7 +304,7 @@ def main():
         last_video_lock = threading.Lock()
         restart_reason = [""]
 
-        playlist_ready_event.clear()
+        video_active_event.clear()
         _remove_previous_hls_files()
         playlist = OUT / "index.m3u8"
         segment_pattern = str(OUT / "segment_%05d.ts")
@@ -324,18 +390,17 @@ def main():
                 now = time.monotonic()
 
                 # Stop the cellular stream when the last HLS client disappears.
-                if playlist_ready_event.is_set():
-                    with request_state_lock:
-                        last_request = last_hls_request_at[0]
-                    if (
-                        last_request is not None
-                        and now - last_request > HLS_IDLE_TIMEOUT_SECONDS
-                    ):
-                        request_restart(
-                            f"no HLS playlist/segment requests for "
-                            f"{int(now - last_request)}s"
-                        )
-                        return
+                with request_state_lock:
+                    last_request = last_hls_request_at[0]
+                if (
+                    last_request is not None
+                    and now - last_request > HLS_IDLE_TIMEOUT_SECONDS
+                ):
+                    request_restart(
+                        f"no HLS playlist/segment requests for "
+                        f"{int(now - last_request)}s"
+                    )
+                    return
 
                 with last_video_lock:
                     last_video = last_video_at[0]
@@ -374,6 +439,7 @@ def main():
 
             with last_video_lock:
                 last_video_at[0] = time.monotonic()
+            video_active_event.set()
 
             return True
 
@@ -390,7 +456,7 @@ def main():
             print("Starting on-demand iCSee P2P video session.", flush=True)
             capture = run_monitor_live_stream(
                 config,
-                quality=opts.get("quality", "sd"),
+                quality="sd",
                 stop_event=session_stop,
                 status_callback=status,
                 data_frame_callback=data,
@@ -411,6 +477,7 @@ def main():
             print(f"P2P error: {type(exc).__name__}: {exc}", flush=True)
         finally:
             session_active_event.clear()
+            video_active_event.clear()
             session_stop.set()
             watcher.join(timeout=2)
             _stop_ffmpeg(ffmpeg)
@@ -439,7 +506,7 @@ def main():
                 flush=True,
             )
             stream_demand.clear()
-            playlist_ready_event.clear()
+            video_active_event.clear()
             _remove_previous_hls_files()
 
 
