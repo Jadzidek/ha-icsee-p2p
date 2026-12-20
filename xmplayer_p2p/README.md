@@ -1,7 +1,9 @@
-# iCSee P2P Bridge — Home Assistant app
+# iCSee P2P Bridge
 
-This folder is the installable Home Assistant app/add-on. See the repository root `README.md` for setup, security, limitations and troubleshooting.
+Eksperymentalny mostek iCSee/XM P2P do HLS w Home Assistant OS.
 
-The app accepts the iCSee account credentials through Home Assistant options, discovers the first camera if `camera_id` is blank, receives live HEVC over the vendor P2P relay, transcodes to H.264 and writes HLS files under `/share/xmplayer_p2p`. The embedded HTTP server serves that directory on TCP 8099.
+Aplikacja loguje się na konto iCSee, wykrywa kamerę przypisaną do konta, pobiera wideo przez relay P2P, konwertuje HEVC do H.264 i serwuje playlistę HLS pod adresem `http://ADRES_IP_HOME_ASSISTANT:8099/index.m3u8`.
 
-Experimental baseline: version 0.1.5. The HLS HTTP endpoint is unauthenticated; keep it on a trusted LAN and never port-forward it to the Internet.
+Przed instalacją przeczytaj [DOCS.md](DOCS.md), w szczególności ostrzeżenia dotyczące portu 8099. Port nie ma uwierzytelniania i nie wolno przekierowywać go do Internetu.
+
+To projekt eksperymentalny. Zapis playlisty i segmentów został potwierdzony na kamerze iCSee X6C-WEQ, ale odtwarzanie przez każdy klient Home Assistant i długotrwała stabilność nie są jeszcze potwierdzone.
