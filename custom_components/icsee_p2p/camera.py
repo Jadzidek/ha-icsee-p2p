@@ -30,7 +30,11 @@ class IcseeP2PCamera(CoordinatorEntity, Camera):
     _attr_supported_features = CameraEntityFeature.STREAM
 
     def __init__(self, entry: ConfigEntry, client, coordinator) -> None:
-        super().__init__(coordinator)
+        # CoordinatorEntity and Camera both derive from Entity, but their
+        # constructors are not cooperative. Initialize both branches explicitly
+        # so Camera creates its stream, token and WebRTC state.
+        CoordinatorEntity.__init__(self, coordinator)
+        Camera.__init__(self)
         self._client = client
         self._device_identifier = entry.unique_id
         self._attr_unique_id = f"{entry.unique_id}_camera"
