@@ -58,7 +58,7 @@ class QuietHlsHandler(BaseHTTPRequestHandler):
         stream_demand.set()
 
     def _send_starting_response(self, head_only=False):
-        body = b"iCSee P2P stream is starting; retry shortly.\\n"
+        body = b"iCSee P2P stream is starting; retry shortly.\n"
         self.send_response(503, "Live stream is starting")
         self.send_header("Retry-After", "2")
         self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -71,7 +71,7 @@ class QuietHlsHandler(BaseHTTPRequestHandler):
                 pass
 
     def _send_not_found(self, head_only=False):
-        body = b"Not found.\\n"
+        body = b"Not found.\n"
         self.send_response(404)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

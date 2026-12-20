@@ -11,14 +11,20 @@ def authorized_resource(request_target: str, api_token: str) -> str | None:
     if not api_token:
         return None
     try:
-        path = unquote(urlsplit(request_target).path)
+        raw_path = urlsplit(request_target).path
     except ValueError:
         return None
+    # Encoded separators can be normalized differently by HTTP stacks/proxies.
+    if re.search(r"%(?:2f|5c)", raw_path, re.IGNORECASE):
+        return None
+    path = unquote(raw_path)
     if "\\" in path or "\x00" in path:
         return None
 
     parts = path.split("/")
     if len(parts) != 3 or parts[0] != "" or not parts[1] or not parts[2]:
+        return None
+    if not parts[1].isascii():
         return None
     if not secrets.compare_digest(parts[1], api_token):
         return None
