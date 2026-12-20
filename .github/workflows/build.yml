@@ -13,7 +13,7 @@ env:
   ARCHITECTURES: '["amd64", "aarch64"]'
   IMAGE_NAME: ha-icsee-p2p
   REGISTRY_PREFIX: ghcr.io/jadzidek
-  APP_VERSION: "0.1.6"
+  APP_VERSION: "0.1.7"
 
 permissions:
   contents: read

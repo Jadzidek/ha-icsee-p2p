@@ -1,14 +1,14 @@
 name: "iCSee P2P Bridge (experimental)"
-version: "0.1.6"
+version: "0.1.7"
 slug: "xmplayer_p2p"
-description: "Experimental iCSee cloud P2P to HLS bridge for Home Assistant"
+description: "On-demand iCSee cloud P2P to HLS bridge for Home Assistant"
 url: "https://github.com/Jadzidek/ha-icsee-p2p"
 arch:
   - aarch64
   - amd64
 image: "ghcr.io/jadzidek/ha-icsee-p2p"
 startup: services
-boot: manual
+boot: auto
 init: false
 host_network: true
 map:
@@ -16,7 +16,7 @@ map:
 ports:
   8099/tcp: 8099
 ports_description:
-  8099/tcp: "Experimental HLS endpoint"
+  8099/tcp: "On-demand HLS endpoint (video is fetched only while a client requests it)"
 options:
   account: ""
   password: ""

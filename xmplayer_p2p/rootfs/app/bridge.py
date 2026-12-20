@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import json
-import os
 import signal
 import subprocess
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from xmplayer.config.loader import load_monitor_config
 from xmplayer.core.service import (
@@ -24,6 +24,15 @@ OUT = Path("/share/xmplayer_p2p")
 OUT.mkdir(parents=True, exist_ok=True)
 
 shutdown_event = threading.Event()
+stream_demand = threading.Event()
+request_state_lock = threading.Lock()
+last_hls_request_at = [None]
+playlist_ready_event = threading.Event()
+
+# Keep the cellular stream alive only while an HLS client is actively polling
+# the playlist or fetching its media segments.
+HLS_IDLE_TIMEOUT_SECONDS = 60
+PLAYLIST_START_TIMEOUT_SECONDS = 55
 
 
 class QuietHlsHandler(SimpleHTTPRequestHandler):
@@ -34,12 +43,58 @@ class QuietHlsHandler(SimpleHTTPRequestHandler):
         pass
 
     def end_headers(self):
-        # The playlist is a live resource. Do not let browsers or proxies pin an
-        # old m3u8 response while the camera stream is being restarted.
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
         super().end_headers()
+
+    def _note_hls_request(self):
+        with request_state_lock:
+            last_hls_request_at[0] = time.monotonic()
+        stream_demand.set()
+
+    def _send_starting_response(self):
+        self.send_response(503, "Live stream is starting")
+        self.send_header("Retry-After", "2")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(b"iCSee P2P stream is starting; retry shortly.\n")
+        except OSError:
+            pass
+
+    def do_GET(self):
+        request_path = unquote(urlsplit(self.path).path)
+
+        if request_path == "/index.m3u8":
+            self._note_hls_request()
+            deadline = time.monotonic() + PLAYLIST_START_TIMEOUT_SECONDS
+            playlist = OUT / "index.m3u8"
+
+            # The first playlist request starts P2P. Hold the request briefly
+            # while the first HLS segment is produced; if startup takes longer,
+            # return 503 so an HLS client can retry instead of caching an error.
+            while not shutdown_event.is_set():
+                try:
+                    if playlist.is_file() and playlist.stat().st_size > 0:
+                        playlist_ready_event.set()
+                        break
+                except FileNotFoundError:
+                    pass
+
+                if time.monotonic() >= deadline:
+                    self._send_starting_response()
+                    return
+                time.sleep(0.25)
+
+            if shutdown_event.is_set():
+                self._send_starting_response()
+                return
+
+        elif request_path.startswith("/segment_") and request_path.endswith(".ts"):
+            self._note_hls_request()
+
+        super().do_GET()
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
@@ -109,9 +164,6 @@ def main():
         "controller_profile": "app_reference_first_6611",
         "default_quality": opts.get("quality", "sd"),
         "ffmpeg_path": "ffmpeg",
-        # The upstream controller's keepalive traffic can extend its own idle
-        # timer even after video has stopped. The watchdog below enforces a
-        # separate video-frame timeout.
         "capture_seconds": 40,
         "max_frames": 65536,
         "attempts": 2,
@@ -127,24 +179,45 @@ def main():
     config_path.write_text(json.dumps(config_data), encoding="utf-8")
     config = load_monitor_config(config_path)
 
-    if not config.device_id:
-        print("Discovering cameras linked to the iCSee account...", flush=True)
-        device_ids = discover_cloud_device_ids(config, timeout=30)
-        if not device_ids:
-            raise SystemExit("No cameras were returned by the iCSee account")
-        config.device_id = device_ids[0]
-        print(
-            f"Found {len(device_ids)} camera(s); selecting the first camera automatically.",
-            flush=True,
-        )
+    print(
+        "On-demand mode ready. Waiting for an HLS client request; "
+        "no camera/P2P session is active while idle.",
+        flush=True,
+    )
 
     while not shutdown_event.is_set():
+        # Keep only the tiny local HTTP listener alive until an HLS player asks
+        # for the playlist. No cloud discovery or video relay is started here.
+        if not stream_demand.wait(timeout=1):
+            continue
+        stream_demand.clear()
+
+        if shutdown_event.is_set():
+            break
+
+        if not config.device_id:
+            try:
+                print("HLS client requested video; discovering iCSee cameras...", flush=True)
+                device_ids = discover_cloud_device_ids(config, timeout=30)
+                if not device_ids:
+                    print("No cameras were returned by the iCSee account.", flush=True)
+                    continue
+                config.device_id = device_ids[0]
+                print(
+                    f"Found {len(device_ids)} camera(s); selecting the first camera automatically.",
+                    flush=True,
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(f"Camera discovery failed: {type(exc).__name__}: {exc}", flush=True)
+                continue
+
         session_stop = threading.Event()
         session_started = time.monotonic()
         last_video_at = [None]
         last_video_lock = threading.Lock()
         restart_reason = [""]
 
+        playlist_ready_event.clear()
         _remove_previous_hls_files()
         playlist = OUT / "index.m3u8"
         segment_pattern = str(OUT / "segment_%05d.ts")
@@ -167,9 +240,6 @@ def main():
                 "15",
                 "-i",
                 "pipe:0",
-                # 0.1.5 could not sustain realtime transcoding on the target Pi:
-                # the log showed x264 speed falling below 1.0x and the preview
-                # becoming minutes stale. Reduce the workload for a live view.
                 "-vf",
                 "fps=10,scale=480:540:flags=fast_bilinear",
                 "-an",
@@ -213,10 +283,8 @@ def main():
         def request_restart(reason):
             if not restart_reason[0]:
                 restart_reason[0] = reason
-                print(f"Watchdog: {reason}; restarting the P2P session.", flush=True)
+                print(f"Watchdog: {reason}; stopping the P2P session.", flush=True)
             session_stop.set()
-            # If a blocked pipe write is holding the P2P reader, terminate
-            # FFmpeg to release it; run_monitor_live_stream then sees stop_event.
             if ffmpeg.poll() is None:
                 try:
                     ffmpeg.terminate()
@@ -233,6 +301,21 @@ def main():
                     return
 
                 now = time.monotonic()
+
+                # Stop the cellular stream when the last HLS client disappears.
+                if playlist_ready_event.is_set():
+                    with request_state_lock:
+                        last_request = last_hls_request_at[0]
+                    if (
+                        last_request is not None
+                        and now - last_request > HLS_IDLE_TIMEOUT_SECONDS
+                    ):
+                        request_restart(
+                            f"no HLS playlist/segment requests for "
+                            f"{int(now - last_request)}s"
+                        )
+                        return
+
                 with last_video_lock:
                     last_video = last_video_at[0]
 
@@ -263,9 +346,6 @@ def main():
                 return False
 
             try:
-                # Update the timestamp only after the write succeeds. If the
-                # encoder falls behind and blocks this write, the watchdog will
-                # terminate it instead of allowing an ever-growing live delay.
                 ffmpeg.stdin.write(video)
             except (BrokenPipeError, OSError) as exc:
                 request_restart(f"FFmpeg input pipe closed: {exc}")
@@ -285,6 +365,7 @@ def main():
         watcher.start()
 
         try:
+            print("Starting on-demand iCSee P2P video session.", flush=True)
             capture = run_monitor_live_stream(
                 config,
                 quality=opts.get("quality", "sd"),
@@ -296,21 +377,14 @@ def main():
             if error:
                 print("Capture ended: " + error, flush=True)
             print(
-                f"Capture session ended; restart reason: "
+                f"Capture session ended; reason: "
                 f"{restart_reason[0] or 'capture completed'}; "
                 f"last video time: {last_video_at[0]}.",
                 flush=True,
             )
-            if playlist.exists():
-                print(
-                    f"HLS playlist created: {playlist} ({playlist.stat().st_size} bytes).",
-                    flush=True,
-                )
-            else:
-                print("HLS playlist not created; inspect FFmpeg diagnostics above.", flush=True)
         except MonitorCancelled:
             if restart_reason[0]:
-                print(f"Capture cancelled by watchdog: {restart_reason[0]}", flush=True)
+                print(f"Capture cancelled: {restart_reason[0]}", flush=True)
         except Exception as exc:  # noqa: BLE001
             print(f"P2P error: {type(exc).__name__}: {exc}", flush=True)
         finally:
@@ -318,9 +392,32 @@ def main():
             watcher.join(timeout=2)
             _stop_ffmpeg(ffmpeg)
 
-        if not shutdown_event.is_set():
-            print("Starting a fresh P2P session in 5 seconds.", flush=True)
+        # A player may still be requesting the playlist while a stale stream is
+        # being recovered. Reconnect promptly only if there was a recent HLS
+        # request. Otherwise clear the files and return to the idle wait state.
+        with request_state_lock:
+            last_request = last_hls_request_at[0]
+        client_active = (
+            last_request is not None
+            and time.monotonic() - last_request <= HLS_IDLE_TIMEOUT_SECONDS
+        )
+
+        if shutdown_event.is_set():
+            break
+
+        if client_active:
+            print("HLS client is still active; retrying the P2P session in 5 seconds.", flush=True)
             shutdown_event.wait(5)
+            stream_demand.set()
+        else:
+            print(
+                "No HLS clients remain. P2P and FFmpeg are stopped; "
+                "waiting for the next playlist request.",
+                flush=True,
+            )
+            stream_demand.clear()
+            playlist_ready_event.clear()
+            _remove_previous_hls_files()
 
 
 if __name__ == "__main__":
