@@ -1,0 +1,26 @@
+name: "iCSee P2P Bridge (experimental)"
+version: "0.1.5"
+slug: "xmplayer_p2p"
+description: "Experimental iCSee cloud P2P to HLS bridge for Home Assistant"
+url: "https://github.com/Jadzidek/ha-icsee-p2p"
+arch:
+  - aarch64
+  - amd64
+startup: services
+boot: manual
+init: false
+host_network: true
+ports:
+  8099/tcp: 8099
+ports_description:
+  8099/tcp: "Experimental HLS endpoint"
+options:
+  account: ""
+  password: ""
+  camera_id: ""
+  quality: "sd"
+schema:
+  account: str
+  password: password
+  camera_id: "str?"
+  quality: "match(^(sd|hd)$)"
