@@ -23,10 +23,15 @@ jobs:
           import pathlib, yaml
           p = pathlib.Path('xmplayer_p2p/config.yaml')
           cfg = yaml.safe_load(p.read_text())
+          bridge = pathlib.Path('xmplayer_p2p/rootfs/app/bridge.py').read_text()
+          dockerfile = pathlib.Path('xmplayer_p2p/Dockerfile').read_text()
           assert cfg['slug'] == 'xmplayer_p2p'
-          assert cfg['version'] == '0.1.5'
+          assert cfg['version'] == '0.1.6'
           assert {'aarch64', 'amd64'} <= set(cfg['arch'])
           assert cfg['ports']['8099/tcp'] == 8099
-          assert '94118221ea35a60f849639d3e156d80df089f4d1' in pathlib.Path('xmplayer_p2p/Dockerfile').read_text()
-          print('Add-on metadata OK')
+          assert 'no-store' in bridge
+          assert 'Watchdog:' in bridge
+          assert 'ultrafast' in bridge
+          assert '94118221ea35a60f849639d3e156d80df089f4d1' in dockerfile
+          print('Add-on metadata and watchdog configuration OK')
           PY

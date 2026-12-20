@@ -1,14 +1,15 @@
 # Changelog
 
+## 0.1.6 — live-stream recovery
+
+- Added a video-frame watchdog independent of controller keepalive traffic.
+- Restart the P2P session when no video reaches FFmpeg for 20 seconds, or startup produces no video for 90 seconds.
+- Terminate a blocked encoder pipe so a stalled FFmpeg process cannot hold the P2P reader indefinitely.
+- Reduced Raspberry Pi transcoding load: 10 FPS, 480×540 output, x264 ultrafast.
+- Added no-cache HTTP headers for the live HLS playlist and segments.
+- Removed HLS append-list behavior so a restarted session starts with a fresh live playlist.
+
 ## 0.1.5 — experimental baseline
 
 - Detect cameras linked to the configured iCSee account when `camera_id` is blank.
-- Increased HEVC probe limits and explicit input frame rate.
-- Deterministic HLS segment naming and diagnostics for received HEVC bytes and playlist creation.
-- HTTP directory server on port 8099.
-
-## Repository packaging
-
-- Added repository metadata, security guidance, troubleshooting notes and CI validation.
-- Pinned the upstream `xmplayer` dependency to a specific Git commit for repeatable builds.
-- Preserved the known-working 0.1.5 bridge behavior; no unverified P2P protocol changes were made.
+- HEVC to H.264 transcoding and HTTP HLS server on port 8099.
