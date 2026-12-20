@@ -23,7 +23,7 @@ async def async_setup_entry(
 class IcseeBridgeStatusSensor(CoordinatorEntity, SensorEntity):
     """Expose idle/streaming state without starting video."""
 
-    _attr_name = "Status transmisji iCSee"
+    _attr_name = "iCSee P2P Status"
     _attr_icon = "mdi:video-wireless"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["idle", "streaming"]

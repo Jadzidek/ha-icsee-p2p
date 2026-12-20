@@ -39,8 +39,6 @@ Sprawdzenie połączenia i odczyty statusu korzystają tylko z \`/health\`; nie 
 
 Po dodaniu integracji można wysłać strumień kamery na kompatybilny odtwarzacz/telewizor przez standardową akcję Home Assistant \`camera.play_stream\`.
 
-Przykład automatyzacji lub skryptu:
-
 \`\`\`yaml
 action: camera.play_stream
 target:
