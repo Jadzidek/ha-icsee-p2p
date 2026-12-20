@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 — camera entity initialization fix
+
+- Initialize both the Home Assistant coordinator and camera base classes so the camera entity gets its stream, token and WebRTC state.
+
 ## 0.2.0 — access control and stream lifecycle fixes
 
 - Require a long random token for `/health`, `index.m3u8` and every HLS segment.
