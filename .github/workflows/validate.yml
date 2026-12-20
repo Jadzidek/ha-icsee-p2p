@@ -51,7 +51,7 @@ jobs:
           manifest = json.loads((integration / 'manifest.json').read_text())
           assert manifest['config_flow'] is True
           assert manifest['domain'] == 'icsee_p2p'
-          assert manifest['version'] == '0.2.0'
+          assert manifest['version'] == '0.2.1'
           camera = (integration / 'camera.py').read_text()
           assert 'CoordinatorEntity.__init__(self, coordinator)' in camera
           assert 'Camera.__init__(self)' in camera
