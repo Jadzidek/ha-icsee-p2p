@@ -224,7 +224,10 @@ def main():
                     pass
 
         def watchdog():
-            while not shutdown_event.is_set() and not session_stop.wait(1):
+            while not session_stop.wait(1):
+                if shutdown_event.is_set():
+                    request_restart("Home Assistant is stopping the app")
+                    return
                 if ffmpeg.poll() is not None:
                     request_restart(f"FFmpeg exited with code {ffmpeg.returncode}")
                     return
