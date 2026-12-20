@@ -1,5 +1,5 @@
 name: "iCSee P2P Bridge (experimental)"
-version: "0.1.7"
+version: "0.1.8"
 slug: "xmplayer_p2p"
 description: "On-demand iCSee cloud P2P to HLS bridge for Home Assistant"
 url: "https://github.com/Jadzidek/ha-icsee-p2p"

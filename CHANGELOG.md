@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8 — lower CPU load
+
+- Reduce H.264 output from 10 FPS to 7 FPS while keeping 480×540 resolution and x264 ultrafast.
+- Match the GOP/keyframe interval to 7 FPS (`-g 14`, `-keyint_min 7`) for approximately 2-second HLS segments.
+
+
 ## 0.1.7 — on-demand LTE streaming
 
 - Keep the local HLS HTTP listener ready without connecting to the camera.

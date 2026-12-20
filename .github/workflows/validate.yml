@@ -26,7 +26,7 @@ jobs:
           bridge = pathlib.Path('xmplayer_p2p/rootfs/app/bridge.py').read_text()
           dockerfile = pathlib.Path('xmplayer_p2p/Dockerfile').read_text()
           assert cfg['slug'] == 'xmplayer_p2p'
-          assert cfg['version'] == '0.1.7'
+          assert cfg['version'] == '0.1.8'
           assert cfg['boot'] == 'auto'
           assert {'aarch64', 'amd64'} <= set(cfg['arch'])
           assert cfg['ports']['8099/tcp'] == 8099
@@ -34,6 +34,8 @@ jobs:
           assert 'HLS_IDLE_TIMEOUT_SECONDS = 60' in bridge
           assert 'no HLS playlist/segment requests' in bridge
           assert 'discover_cloud_device_ids' in bridge
+          assert 'fps=7,scale=480:540:flags=fast_bilinear' in bridge
+          assert '"14"' in bridge and '"7"' in bridge
           assert '94118221ea35a60f849639d3e156d80df089f4d1' in dockerfile
           print('Add-on metadata and on-demand stream behavior OK')
           PY
