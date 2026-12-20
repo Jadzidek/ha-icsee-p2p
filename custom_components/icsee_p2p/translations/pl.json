@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Połącz z mostkiem iCSee P2P",
+        "description": "Podaj lokalny adres dodatku Home Assistant. Test sprawdza wyłącznie /health i nie uruchamia transmisji z kamery.",
+        "data": {
+          "host": "Adres IP lub nazwa hosta mostka",
+          "port": "Port HTTP"
+        },
+        "data_description": {
+          "host": "Adres Home Assistant, pod którym działa dodatek iCSee P2P Bridge.",
+          "port": "Port HTTP mostka. Domyślna wartość to 8099."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Nie można połączyć się z endpointem stanu mostka. Sprawdź adres, port i czy działa dodatek w wersji 0.1.9 lub nowszej."
+    },
+    "abort": {
+      "already_configured": "Ten mostek jest już skonfigurowany."
+    }
+  }
+}

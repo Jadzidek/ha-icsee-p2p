@@ -34,3 +34,10 @@ Użyj danych konta aplikacji iCSee, a nie lokalnego hasła urządzenia ani hasł
 - Zanonimizowane wpisy logu z wykrywania, połączenia relay, watchdog i FFmpeg.
 
 Nigdy nie dołączaj `options.json`, `login.txt`, haseł konta, tokenów, kluczy sesji ani niezanonimizowanych identyfikatorów urządzeń.
+
+
+## Natywna integracja Home Assistant
+
+Integracja wymaga dodatku w wersji 0.1.9 lub nowszej, ponieważ podczas konfiguracji sprawdza lokalny endpoint \`/health\`. Ten test nie uruchamia P2P ani FFmpeg. Jeżeli konfiguracja nie przechodzi, sprawdź adres hosta, port 8099 i log dodatku.
+
+Encja kamery udostępnia źródło HLS przez Home Assistant Stream. Do przesłania obrazu na TV użyj akcji \`camera.play_stream\` i wybierz kompatybilną encję \`media_player\`. Nie wystawiaj portu 8099 do Internetu.

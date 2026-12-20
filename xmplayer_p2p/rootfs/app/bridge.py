@@ -28,6 +28,7 @@ stream_demand = threading.Event()
 request_state_lock = threading.Lock()
 last_hls_request_at = [None]
 playlist_ready_event = threading.Event()
+session_active_event = threading.Event()
 
 # Keep the cellular stream alive only while an HLS client is actively polling
 # the playlist or fetching its media segments.
@@ -65,6 +66,26 @@ class QuietHlsHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         request_path = unquote(urlsplit(self.path).path)
+
+        if request_path == "/health":
+            body = json.dumps(
+                {
+                    "ok": True,
+                    "status": "streaming" if session_active_event.is_set() else "idle",
+                    "output_fps": 7,
+                    "width": 480,
+                    "height": 540,
+                }
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except OSError:
+                pass
+            return
 
         if request_path == "/index.m3u8":
             self._note_hls_request()
@@ -365,6 +386,7 @@ def main():
         watcher.start()
 
         try:
+            session_active_event.set()
             print("Starting on-demand iCSee P2P video session.", flush=True)
             capture = run_monitor_live_stream(
                 config,
@@ -388,6 +410,7 @@ def main():
         except Exception as exc:  # noqa: BLE001
             print(f"P2P error: {type(exc).__name__}: {exc}", flush=True)
         finally:
+            session_active_event.clear()
             session_stop.set()
             watcher.join(timeout=2)
             _stop_ffmpeg(ffmpeg)

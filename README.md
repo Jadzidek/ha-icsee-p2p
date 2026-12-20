@@ -4,51 +4,64 @@
 
 Eksperymentalna aplikacja Home Assistant OS, która łączy się z kamerami iCSee/XM przez konto aplikacji iCSee, odbiera strumień P2P przez usługi chmurowe producenta, konwertuje HEVC do H.264 i udostępnia obraz jako HLS przez HTTP.
 
-> **Tryb oszczędzania LTE (0.1.7):** aplikacja może uruchamiać się automatycznie po starcie Home Assistanta, ale nie loguje się do kamery i nie pobiera obrazu w stanie bezczynności. Dopiero żądanie `GET /index.m3u8` uruchamia wykrywanie kamery i transmisję P2P. Żądania playlisty i segmentów HLS podtrzymują sesję. Po 60 sekundach bez żądań klienta aplikacja zatrzymuje P2P i FFmpeg. Ten tryb wymaga testu z konkretnym odtwarzaczem, by potwierdzić, kiedy dany frontend przestaje odpytywać HLS.
+## Mostek i oszczędzanie LTE
 
-## Najważniejsze
+Wersja dodatku 0.1.9 udostępnia lokalny endpoint stanu \`/health\`, który nie uruchamia połączenia z kamerą. Sam mostek startuje automatycznie, ale wykrywanie kamery, połączenie P2P i FFmpeg uruchamia dopiero żądanie \`GET /index.m3u8\`. Żądania playlisty i segmentów HLS podtrzymują sesję. Po 60 sekundach bez żądań klienta aplikacja zatrzymuje P2P i FFmpeg.
 
-- Obraz nie jest pobierany, gdy żaden klient HLS nie otwiera kamery.
-- Lokalny serwer HTTP na porcie `8099` pozostaje uruchomiony; w stanie bezczynności nie wykonuje wykrywania kamery ani połączenia P2P.
-- Pierwsze żądanie `index.m3u8` uruchamia połączenie z chmurą i strumień wideo.
-- Kolejne żądania playlisty i segmentów utrzymują transmisję.
-- Po 60 sekundach bez żądań HLS zatrzymywane jest pobieranie obrazu przez LTE.
-- Watchdog pilnuje rzeczywistych danych wideo, a nie tylko ruchu kontrolnego P2P. Po 20 sekundach bez nowych klatek przerywa zawieszoną sesję.
-- Profil kodowania dla Raspberry Pi: 10 FPS, 480×540, x264 ultrafast.
-- Nie wymaga lokalnego dostępu do sieci kamery — połączenie korzysta z konta i usług chmurowych iCSee/XM.
-- Obsługiwane architektury obrazu: `aarch64` i `amd64`.
+Profil kodowania: 7 FPS, 480×540, x264 ultrafast. Obsługiwane architektury: \`aarch64\` i \`amd64\`.
 
-## Instalacja w Home Assistant OS
+## Instalacja dodatku
 
-1. Dodaj to repozytorium: **Ustawienia → Aplikacje → Sklepy z aplikacjami → ⋮ → Repozytoria**.
-2. Wklej adres: `https://github.com/Jadzidek/ha-icsee-p2p`.
-3. Odśwież listę aplikacji i zainstaluj lub zaktualizuj **iCSee P2P Bridge** do wersji 0.1.7.
-4. W konfiguracji wpisz login/konto iCSee oraz hasło do konta. `camera_id` pozostaw puste, aby użyć automatycznego wykrywania pierwszej kamery. Wybierz `sd`.
-5. Uruchom aplikację. Wersja 0.1.7 domyślnie startuje automatycznie po restarcie HA, ale w stanie bezczynności nie pobiera obrazu z kamery.
-6. Gdy klient HLS otworzy adres:
+1. Dodaj repozytorium w Home Assistant: **Ustawienia → Aplikacje → Sklepy z aplikacjami → ⋮ → Repozytoria**.
+2. Wklej \`https://github.com/Jadzidek/ha-icsee-p2p\`.
+3. Zainstaluj lub zaktualizuj **iCSee P2P Bridge** do wersji **0.1.9**.
+4. W konfiguracji wpisz login/konto iCSee oraz hasło do konta. \`camera_id\` pozostaw puste, aby automatycznie wykryć pierwszą kamerę. Wybierz \`sd\`.
+5. Uruchom dodatek.
 
-   `http://ADRES_IP_HOME_ASSISTANT:8099/index.m3u8`
+## Natywna integracja Home Assistant
 
-   aplikacja rozpocznie wykrywanie kamery i transmisję.
+Repozytorium zawiera również integrację \`iCSee P2P Bridge\`, instalowaną przez HACS.
 
-Nie wpisuj loginu ani hasła do plików repozytorium. Konfiguruj je wyłącznie w UI Home Assistant.
+1. Zainstaluj lub zaktualizuj dodatek do wersji **0.1.9** albo nowszej.
+2. W HACS otwórz menu **⋮ → Repozytoria niestandardowe**.
+3. Dodaj \`https://github.com/Jadzidek/ha-icsee-p2p\` i wybierz typ **Integration**.
+4. Pobierz **iCSee P2P Bridge** z HACS i uruchom ponownie Home Assistant.
+5. Otwórz **Ustawienia → Urządzenia i usługi → Dodaj integrację → iCSee P2P Bridge**.
+6. Jako host wpisz adres Home Assistanta, np. \`192.168.1.87\`, a port pozostaw \`8099\`.
 
-## Uwaga dotycząca odtwarzacza
+Integracja tworzy:
+- encję kamery \`camera.icsee_x6c_weq\` z obsługą strumienia HLS;
+- encję sensora \`sensor.icsee_p2p_status\` ze stanem \`idle\` / \`streaming\`.
 
-Klient musi obsługiwać HLS i pobierać playlistę oraz segmenty podczas oglądania. Karta/odtwarzacz może nadal odpytwać strumień, gdy dashboard pozostaje otwarty w tle; w takim przypadku aplikacja uzna go za używany. Zamknięcie widoku lub zatrzymanie odtwarzacza powinno zakończyć żądania, a po 60 sekundach zatrzymać transmisję.
+Sprawdzenie połączenia i odczyty statusu korzystają tylko z \`/health\`; nie pobierają obrazu z LTE. Dopiero otwarcie strumienia przez encję kamery uruchamia transmisję. Integracja nie przechowuje loginu ani hasła iCSee — dane logowania pozostają w konfiguracji dodatku.
 
-Nie używaj adresu HLS w polu `still_image_url` integracji Generic Camera — to pole oczekuje pojedynczego obrazu, a nie strumienia live. Stary Generic Camera, który cyklicznie odpytuje playlistę, może samoczynnie uruchamiać transmisję; do testu oszczędzania LTE używaj właściwego odtwarzacza HLS.
+## Odtwarzanie na TV
+
+Po dodaniu integracji można wysłać strumień kamery na kompatybilny odtwarzacz/telewizor przez standardową akcję Home Assistant \`camera.play_stream\`.
+
+Przykład automatyzacji lub skryptu:
+
+\`\`\`yaml
+action: camera.play_stream
+target:
+  entity_id: camera.icsee_x6c_weq
+data:
+  media_player: media_player.tv
+\`\`\`
+
+Zastąp \`media_player.tv\` rzeczywistą encją swojego telewizora. Odtwarzacz musi obsługiwać format HLS. Home Assistant pośredniczy w strumieniu przez integrację Stream; TV nie musi łączyć się bezpośrednio z portem dodatku.
+
+## Test i odtwarzacz HLS
+
+Adres testowy dodatku:
+
+\`http://ADRES_IP_HOME_ASSISTANT:8099/index.m3u8\`
+
+Klient musi cyklicznie pobierać playlistę i segmenty HLS. Nie używaj adresu HLS w polu \`still_image_url\` integracji Generic Camera — to pole oczekuje pojedynczego obrazu.
 
 ## Bezpieczeństwo
 
-- Port `8099/tcp` serwuje HLS bez uwierzytelniania. Nie wystawiaj go do Internetu, nie przekierowuj portu na routerze i nie publikuj go przez niezabezpieczony reverse proxy.
-- Każde urządzenie w zasięgu tej usługi LAN, które pobierze `index.m3u8`, może uruchomić transmisję. Ogranicz dostęp do zaufanej sieci lub VPN.
-- Hasło konta jest przekazywane do konfiguracji aplikacji Home Assistant i zapisywane w prywatnym katalogu `/data`; nie commituj `options.json`, `login.txt`, cache ani logów.
-- Usługi chmurowe producenta są używane do zestawienia sesji; projekt nie zapewnia lokalnego/offline połączenia.
-
-## Wydajność i ograniczenia
-
-Transkodowanie HEVC → H.264 nadal zużywa CPU, gdy kamera jest oglądana. Wersja 0.1.7 zmniejsza obciążenie do 10 FPS i 480×540. Watchdog zatrzymuje sesję po 20 sekundach bez nowych klatek, a przy braku klienta HLS po 60 sekundach.
+Port 8099 udostępnia HLS i prosty endpoint stanu bez uwierzytelniania. Nie przekierowuj go do Internetu i nie wystawiaj publicznie. Ogranicz dostęp do zaufanej sieci LAN lub VPN. Nie publikuj \`options.json\`, \`login.txt\`, tokenów ani logów z danymi konta.
 
 ## Rozwiązywanie problemów
 
@@ -56,4 +69,4 @@ Zobacz [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Pochodzenie kodu
 
-Transport P2P iCSee/XM pochodzi z projektu [ddev-io/icsee-p2p-camera-client](https://github.com/ddev-io/icsee-p2p-camera-client), opublikowanego na licencji MIT. Obraz dodatku pobiera bibliotekę `xmplayer` z przypiętego commitu upstream podczas budowania. Ten projekt dodaje warstwę uruchomieniową Home Assistant, FFmpeg/HLS i dokumentację wdrożeniową. Zobacz [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Transport P2P iCSee/XM pochodzi z projektu [ddev-io/icsee-p2p-camera-client](https://github.com/ddev-io/icsee-p2p-camera-client), opublikowanego na licencji MIT. Biblioteka \`xmplayer\` jest pobierana z przypiętego commitu upstream podczas budowania obrazu dodatku.

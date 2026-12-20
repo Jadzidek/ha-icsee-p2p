@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to iCSee P2P Bridge",
+        "description": "Enter the LAN address of the Home Assistant add-on. This checks only /health and does not start the camera stream.",
+        "data": {
+          "host": "Bridge host or IP address",
+          "port": "HTTP port"
+        },
+        "data_description": {
+          "host": "The Home Assistant host address that serves the iCSee P2P Bridge.",
+          "port": "The bridge HTTP port. The default is 8099."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach the bridge health endpoint. Check the host, port and that add-on version 0.1.9 or newer is running."
+    },
+    "abort": {
+      "already_configured": "This bridge is already configured."
+    }
+  }
+}

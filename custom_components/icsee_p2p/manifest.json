@@ -1,0 +1,17 @@
+{
+  "domain": "icsee_p2p",
+  "name": "iCSee P2P Bridge",
+  "codeowners": [
+    "@Jadzidek"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "stream"
+  ],
+  "documentation": "https://github.com/Jadzidek/ha-icsee-p2p",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Jadzidek/ha-icsee-p2p/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
